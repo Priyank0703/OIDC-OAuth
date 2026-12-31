@@ -41,14 +41,21 @@ app.post("/admin-register", async (req, res) => {
       applicationDomain: applicationDomain.trim(),
       redirectUrl: redirectUrl.trim(),
       clientId,
-      clientSecretHash: crypto.createHash("sha256").update(clientSecret).digest("hex"),
+      clientSecretHash: crypto
+        .createHash("sha256")
+        .update(clientSecret)
+        .digest("hex"),
     });
   } catch {
-    return res.status(500).json({ message: "Could not register the application." });
+    return res
+      .status(500)
+      .json({ message: "Could not register the application." });
   }
 
   res.set("Cache-Control", "no-store");
-  return res.status(201).json({ client_id: clientId, client_secret: clientSecret });
+  return res
+    .status(201)
+    .json({ client_id: clientId, client_secret: clientSecret });
 });
 
 // OIDC Endpoints
@@ -59,7 +66,16 @@ app.get("/.well-known/openid-configuration", (req, res) => {
     authorization_endpoint: `${ISSUER}/o/authenticate`,
     userinfo_endpoint: `${ISSUER}/o/userinfo`,
     jwks_uri: `${ISSUER}/.well-known/jwks.json`,
+    token_endpoint: `$ISSUER/o/tokeninfo`,
   });
+});
+
+app.post("o/tokeninfo", (req, res) => {
+  const { short_code, client_secret } = req.body;
+  // fetch application from client_secret
+  // validate short_code
+  // short_code jis user ka hain uska token bana do
+  // return the token
 });
 
 app.get("/.well-known/jwks.json", async (_, res) => {
@@ -67,7 +83,9 @@ app.get("/.well-known/jwks.json", async (_, res) => {
   return res.json({ keys: [key.toJSON()] });
 });
 
-function authPage(file: "authenticate.html" | "signup.html"): express.RequestHandler {
+function authPage(
+  file: "authenticate.html" | "signup.html",
+): express.RequestHandler {
   return async (req, res) => {
     const clientId = req.query.client_id;
     res.set("Cache-Control", "no-store");
@@ -94,7 +112,10 @@ function authPage(file: "authenticate.html" | "signup.html"): express.RequestHan
   };
 }
 
-app.get(["/o/authenticate", "/authenticate.html"], authPage("authenticate.html"));
+app.get(
+  ["/o/authenticate", "/authenticate.html"],
+  authPage("authenticate.html"),
+);
 app.get(["/signup.html", "/o/authenticate/sign-up"], authPage("signup.html"));
 
 app.use(express.static(path.resolve("public")));
