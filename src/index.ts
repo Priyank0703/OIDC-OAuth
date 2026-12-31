@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import JWT from "jsonwebtoken";
 import jose from "node-jose";
 import { db } from "./db";
-import { usersTable } from "./db/schema";
+import { applicationsTable, usersTable } from "./db/schema";
 import { PRIVATE_KEY, PUBLIC_KEY } from "./utils/cert";
 import type { JWTClaims } from "./utils/user-token";
 
@@ -20,6 +20,36 @@ app.get("/", (req, res) => res.json({ message: "Hello from Auth Server" }));
 app.get("/health", (req, res) =>
   res.json({ message: "Server is healthy", healthy: true }),
 );
+
+app.get("/admin-register", (_, res) => {
+  return res.sendFile(path.resolve("public", "admin-register.html"));
+});
+
+app.post("/admin-register", async (req, res) => {
+  const { applicationName, applicationDomain, redirectUrl } = req.body ?? {};
+  const fields = [applicationName, applicationDomain, redirectUrl];
+  if (fields.some((value) => typeof value !== "string" || !value.trim())) {
+    return res.status(400).json({ message: "All three fields are required." });
+  }
+
+  const clientId = crypto.randomUUID();
+  const clientSecret = crypto.randomBytes(32).toString("base64url");
+
+  try {
+    await db.insert(applicationsTable).values({
+      applicationName: applicationName.trim(),
+      applicationDomain: applicationDomain.trim(),
+      redirectUrl: redirectUrl.trim(),
+      clientId,
+      clientSecretHash: crypto.createHash("sha256").update(clientSecret).digest("hex"),
+    });
+  } catch {
+    return res.status(500).json({ message: "Could not register the application." });
+  }
+
+  res.set("Cache-Control", "no-store");
+  return res.status(201).json({ client_id: clientId, client_secret: clientSecret });
+});
 
 // OIDC Endpoints
 app.get("/.well-known/openid-configuration", (req, res) => {

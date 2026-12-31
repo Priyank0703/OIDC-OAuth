@@ -24,3 +24,11 @@ export const usersTable = pgTable("users", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").$onUpdate(() => new Date()),
 });
+
+export const applicationsTable = pgTable("applications", {
+  clientId: text("client_id").primaryKey(),
+  clientSecretHash: text("secret_hash").notNull().unique(),
+  applicationName: text("display_name").notNull(),
+  applicationDomain: text("application_url").notNull(),
+  redirectUrl: text("redirect_uri").notNull(),
+});
