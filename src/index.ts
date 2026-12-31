@@ -75,7 +75,7 @@ app.post("o/tokeninfo", (req, res) => {
   // fetch application from client_secret
   // validate short_code
   // short_code jis user ka hain uska token bana do
-  // return the token
+  // return the access token and refresh token
 });
 
 app.get("/.well-known/jwks.json", async (_, res) => {
