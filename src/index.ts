@@ -89,13 +89,17 @@ app.post("/o/tokeninfo", async (req, res) => {
     });
   }
 
+  // Verify the issuing client, then match the complete, unchanged code.
+  if (!short_code.startsWith(application.clientId + ".")) {
+    return res.status(400).json({ error: "invalid_grant" });
+  }
+
   // Consume the code atomically so only one concurrent exchange can succeed.
   const [user] = await db
     .update(usersTable)
-    .set({ shortCode: null, shortCodeClientId: null, shortCodeExpiresAt: null })
+    .set({ shortCode: null, shortCodeExpiresAt: null })
     .where(and(
       eq(usersTable.shortCode, short_code),
-      eq(usersTable.shortCodeClientId, application.clientId),
       gt(usersTable.shortCodeExpiresAt, sql`clock_timestamp()`),
     ))
     .returning();
@@ -225,10 +229,9 @@ app.post("/o/authenticate/sign-in", async (req, res) => {
     return res.status(400).json({ message: "Invalid redirect protocol." });
   }
 
-  const shortCode = crypto.randomBytes(24).toString("base64url");
+  const shortCode = client_id + "." + crypto.randomBytes(24).toString("base64url");
   await db.update(usersTable).set({
     shortCode,
-    shortCodeClientId: client_id,
     shortCodeExpiresAt: sql`clock_timestamp() + interval '2 minutes'`,
   }).where(eq(usersTable.id, user.id));
 
@@ -323,6 +326,17 @@ app.get("/o/userinfo", async (req, res) => {
     picture: user.profileImageURL,
   });
 });
+
+// Drizzle error messages can contain credentials and other query parameters.
+const handleError: express.ErrorRequestHandler = (err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  const status = err.status >= 400 && err.status < 500 ? err.status : 500;
+  console.error(req.method, req.path, err.cause?.code ?? err.name);
+  res.status(status).json({
+    message: status === 500 ? "Internal server error." : "Invalid request.",
+  });
+};
+app.use(handleError);
 
 app.listen(PORT, () => {
   console.log(`AuthServer is running on PORT ${PORT}`);

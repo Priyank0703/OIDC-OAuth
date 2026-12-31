@@ -36,6 +36,13 @@
       "when": 1798703934313,
       "tag": "0004_plain_client_secret",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798705290574,
+      "tag": "0005_remove_short_code_client_id",
+      "breakpoints": true
     }
   ]
 }

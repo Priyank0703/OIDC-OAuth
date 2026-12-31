@@ -21,10 +21,6 @@ export const usersTable = pgTable("users", {
   password: varchar("password", { length: 66 }),
   salt: text("salt"),
   shortCode: text("short_code").unique(),
-  shortCodeClientId: text("short_code_client_id").references(
-    () => applicationsTable.clientId,
-    { onDelete: "set null" },
-  ),
   shortCodeExpiresAt: timestamp("short_code_expires_at", { withTimezone: true }),
 
   createdAt: timestamp("created_at").defaultNow().notNull(),
