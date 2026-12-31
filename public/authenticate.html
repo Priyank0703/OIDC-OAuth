@@ -230,7 +230,7 @@
           <path d="M20 21a8 8 0 1 0-16 0"/>
         </svg>
       </div>
-      <h1>Welcome back</h1>
+      <h1>Welcome back to {{applicationName}}</h1>
       <p class="subtitle">Sign in to your account to continue</p>
     </div>
 
@@ -283,6 +283,7 @@
     const errorMsg = document.getElementById('errorMsg');
 
     const params = new URLSearchParams(window.location.search);
+    document.querySelector('a[href="/signup.html"]').search = window.location.search;
 
     function showError(msg) {
       errorMsg.textContent = msg;

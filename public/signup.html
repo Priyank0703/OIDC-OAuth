@@ -299,6 +299,7 @@
     const confirmHint = document.getElementById('confirmHint');
 
     const params = new URLSearchParams(window.location.search);
+    document.querySelector('a[href="/o/authenticate"]').search = window.location.search;
 
     confirmInput.addEventListener('input', () => {
       const mismatch = confirmInput.value && confirmInput.value !== passwordInput.value;

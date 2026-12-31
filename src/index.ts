@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { readFile } from "node:fs/promises";
 import express from "express";
 import path from "node:path";
 import { eq } from "drizzle-orm";
@@ -13,7 +14,6 @@ const app = express();
 const PORT = process.env.PORT ?? 8000;
 
 app.use(express.json());
-app.use(express.static(path.resolve("public")));
 
 app.get("/", (req, res) => res.json({ message: "Hello from Auth Server" }));
 
@@ -67,9 +67,32 @@ app.get("/.well-known/jwks.json", async (_, res) => {
   return res.json({ keys: [key.toJSON()] });
 });
 
-app.get("/o/authenticate", (req, res) => {
-  return res.sendFile(path.resolve("public", "authenticate.html"));
+app.get(["/o/authenticate", "/authenticate.html"], async (req, res) => {
+  const clientId = req.query.client_id;
+  res.set("Cache-Control", "no-store");
+  if (typeof clientId !== "string" || !clientId.trim()) {
+    return res.status(400).send("Application not registered!");
+  }
+
+  const [application] = await db
+    .select({ name: applicationsTable.applicationName })
+    .from(applicationsTable)
+    .where(eq(applicationsTable.clientId, clientId))
+    .limit(1);
+
+  if (!application) {
+    return res.status(404).send("Application not registered!");
+  }
+
+  const html = await readFile(path.resolve("public", "authenticate.html"), "utf8");
+  const name = application.name
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+  return res.send(html.replace("{{applicationName}}", () => name));
 });
+
+app.use(express.static(path.resolve("public")));
 
 app.post("/o/authenticate/sign-in", async (req, res) => {
   const { email, password } = req.body;
