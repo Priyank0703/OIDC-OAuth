@@ -67,30 +67,35 @@ app.get("/.well-known/jwks.json", async (_, res) => {
   return res.json({ keys: [key.toJSON()] });
 });
 
-app.get(["/o/authenticate", "/authenticate.html"], async (req, res) => {
-  const clientId = req.query.client_id;
-  res.set("Cache-Control", "no-store");
-  if (typeof clientId !== "string" || !clientId.trim()) {
-    return res.status(400).send("Application not registered!");
-  }
+function authPage(file: "authenticate.html" | "signup.html"): express.RequestHandler {
+  return async (req, res) => {
+    const clientId = req.query.client_id;
+    res.set("Cache-Control", "no-store");
+    if (typeof clientId !== "string" || !clientId.trim()) {
+      return res.status(400).send("Application not registered!");
+    }
 
-  const [application] = await db
-    .select({ name: applicationsTable.applicationName })
-    .from(applicationsTable)
-    .where(eq(applicationsTable.clientId, clientId))
-    .limit(1);
+    const [application] = await db
+      .select({ name: applicationsTable.applicationName })
+      .from(applicationsTable)
+      .where(eq(applicationsTable.clientId, clientId))
+      .limit(1);
 
-  if (!application) {
-    return res.status(404).send("Application not registered!");
-  }
+    if (!application) {
+      return res.status(404).send("Application not registered!");
+    }
 
-  const html = await readFile(path.resolve("public", "authenticate.html"), "utf8");
-  const name = application.name
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-  return res.send(html.replace("{{applicationName}}", () => name));
-});
+    const html = await readFile(path.resolve("public", file), "utf8");
+    const name = application.name
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;");
+    return res.send(html.replace("{{applicationName}}", () => name));
+  };
+}
+
+app.get(["/o/authenticate", "/authenticate.html"], authPage("authenticate.html"));
+app.get(["/signup.html", "/o/authenticate/sign-up"], authPage("signup.html"));
 
 app.use(express.static(path.resolve("public")));
 
