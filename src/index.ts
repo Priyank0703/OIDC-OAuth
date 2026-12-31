@@ -12,6 +12,8 @@ import type { JWTClaims } from "./utils/user-token";
 
 const app = express();
 const PORT = process.env.PORT ?? 8000;
+const registrationUrl = new URL("/admin-register", `http://localhost:${PORT}`).href;
+const registrationLink = `Register your application at <a href="/admin-register">${registrationUrl}</a>.`;
 
 app.use(express.json());
 
@@ -81,7 +83,10 @@ app.post("/o/tokeninfo", async (req, res) => {
     .where(eq(applicationsTable.clientSecret, client_secret))
     .limit(1);
   if (!application) {
-    return res.status(401).json({ error: "invalid_client" });
+    return res.status(401).json({
+      error: "invalid_client",
+      error_description: `Check your client secret. If your application is unregistered, register at ${registrationUrl}.`,
+    });
   }
 
   // Consume the code atomically so only one concurrent exchange can succeed.
@@ -137,7 +142,7 @@ function authPage(
     const clientId = req.query.client_id;
     res.set("Cache-Control", "no-store");
     if (typeof clientId !== "string" || !clientId.trim()) {
-      return res.status(400).send("Application not registered!");
+      return res.status(400).send(`Missing or invalid client_id. ${registrationLink}`);
     }
 
     const [application] = await db
@@ -147,7 +152,7 @@ function authPage(
       .limit(1);
 
     if (!application) {
-      return res.status(404).send("Application not registered!");
+      return res.status(404).send(`Application not registered. ${registrationLink}`);
     }
 
     const html = await readFile(path.resolve("public", file), "utf8");
@@ -170,7 +175,9 @@ app.use(express.static(path.resolve("public")));
 app.post("/o/authenticate/sign-in", async (req, res) => {
   const { email, password, client_id } = req.body ?? {};
   if (typeof client_id !== "string" || !client_id) {
-    return res.status(400).json({ message: "client_id is required." });
+    return res.status(400).json({
+      message: `client_id is required. Register your application at ${registrationUrl}.`,
+    });
   }
 
   if (!email || !password) {
@@ -205,8 +212,13 @@ app.post("/o/authenticate/sign-in", async (req, res) => {
     .where(eq(applicationsTable.clientId, client_id))
     .limit(1);
 
-  if (!application || !URL.canParse(application.redirectUrl)) {
-    return res.status(400).json({ message: "Invalid application or redirect URL." });
+  if (!application) {
+    return res.status(400).json({
+      message: `Application not registered. Register your application at ${registrationUrl}.`,
+    });
+  }
+  if (!URL.canParse(application.redirectUrl)) {
+    return res.status(400).json({ message: "Invalid redirect URL." });
   }
   const redirect = new URL(application.redirectUrl);
   if (!["http:", "https:"].includes(redirect.protocol)) {
