@@ -15,6 +15,27 @@
       "when": 1798694978015,
       "tag": "0001_applications",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798700055833,
+      "tag": "0002_short_codes",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798700778928,
+      "tag": "0003_plain_short_code",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798703934313,
+      "tag": "0004_plain_client_secret",
+      "breakpoints": true
     }
   ]
 }

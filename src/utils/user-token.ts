@@ -1,6 +1,5 @@
-import JWT from "jsonwebtoken";
-
 export interface JWTClaims {
+  token_use: "access";
   iss: string;
   sub: string;
   email: string;

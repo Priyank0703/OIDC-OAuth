@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { readFile } from "node:fs/promises";
 import express from "express";
 import path from "node:path";
-import { eq } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import JWT from "jsonwebtoken";
 import jose from "node-jose";
 import { db } from "./db";
@@ -41,10 +41,7 @@ app.post("/admin-register", async (req, res) => {
       applicationDomain: applicationDomain.trim(),
       redirectUrl: redirectUrl.trim(),
       clientId,
-      clientSecretHash: crypto
-        .createHash("sha256")
-        .update(clientSecret)
-        .digest("hex"),
+      clientSecret,
     });
   } catch {
     return res
@@ -66,16 +63,66 @@ app.get("/.well-known/openid-configuration", (req, res) => {
     authorization_endpoint: `${ISSUER}/o/authenticate`,
     userinfo_endpoint: `${ISSUER}/o/userinfo`,
     jwks_uri: `${ISSUER}/.well-known/jwks.json`,
-    token_endpoint: `$ISSUER/o/tokeninfo`,
+    token_endpoint: `${ISSUER}/o/tokeninfo`,
   });
 });
 
-app.post("o/tokeninfo", (req, res) => {
-  const { short_code, client_secret } = req.body;
-  // fetch application from client_secret
-  // validate short_code
-  // short_code jis user ka hain uska token bana do
-  // return the access token and refresh token
+app.post("/o/tokeninfo", async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const { short_code, client_secret } = req.body ?? {};
+  if (typeof short_code !== "string" || !short_code ||
+      typeof client_secret !== "string" || !client_secret) {
+    return res.status(400).json({ error: "invalid_request" });
+  }
+
+  const [application] = await db
+    .select({ clientId: applicationsTable.clientId })
+    .from(applicationsTable)
+    .where(eq(applicationsTable.clientSecret, client_secret))
+    .limit(1);
+  if (!application) {
+    return res.status(401).json({ error: "invalid_client" });
+  }
+
+  // Consume the code atomically so only one concurrent exchange can succeed.
+  const [user] = await db
+    .update(usersTable)
+    .set({ shortCode: null, shortCodeClientId: null, shortCodeExpiresAt: null })
+    .where(and(
+      eq(usersTable.shortCode, short_code),
+      eq(usersTable.shortCodeClientId, application.clientId),
+      gt(usersTable.shortCodeExpiresAt, sql`clock_timestamp()`),
+    ))
+    .returning();
+  if (!user) {
+    return res.status(400).json({ error: "invalid_grant" });
+  }
+
+  const ISSUER = `http://localhost:${PORT}`;
+  const now = Math.floor(Date.now() / 1000);
+
+  const claims: JWTClaims = {
+    token_use: "access",
+    iss: ISSUER,
+    sub: user.id,
+    email: user.email,
+    email_verified: String(user.emailVerified),
+    exp: now + 3600,
+    given_name: user.firstName ?? "",
+    family_name: user.lastName ?? undefined,
+    name: [user.firstName, user.lastName].filter(Boolean).join(" "),
+    picture: user.profileImageURL ?? undefined,
+  };
+
+  const options = { algorithm: "RS256" as const, audience: application.clientId };
+  const access_token = JWT.sign(claims, PRIVATE_KEY, options);
+  const refresh_token = JWT.sign(
+    { iss: ISSUER, sub: user.id, token_use: "refresh" },
+    PRIVATE_KEY,
+    { ...options, expiresIn: "7d", jwtid: crypto.randomUUID() },
+  );
+
+  return res.json({ access_token, refresh_token, token_type: "Bearer", expires_in: 3600 });
 });
 
 app.get("/.well-known/jwks.json", async (_, res) => {
@@ -121,7 +168,10 @@ app.get(["/signup.html", "/o/authenticate/sign-up"], authPage("signup.html"));
 app.use(express.static(path.resolve("public")));
 
 app.post("/o/authenticate/sign-in", async (req, res) => {
-  const { email, password } = req.body;
+  const { email, password, client_id } = req.body ?? {};
+  if (typeof client_id !== "string" || !client_id) {
+    return res.status(400).json({ message: "client_id is required." });
+  }
 
   if (!email || !password) {
     res.status(400).json({ message: "Email and password are required." });
@@ -149,24 +199,30 @@ app.post("/o/authenticate/sign-in", async (req, res) => {
     return;
   }
 
-  const ISSUER = `http://localhost:${PORT}`;
-  const now = Math.floor(Date.now() / 1000);
+  const [application] = await db
+    .select({ redirectUrl: applicationsTable.redirectUrl })
+    .from(applicationsTable)
+    .where(eq(applicationsTable.clientId, client_id))
+    .limit(1);
 
-  const claims: JWTClaims = {
-    iss: ISSUER,
-    sub: user.id,
-    email: user.email,
-    email_verified: String(user.emailVerified),
-    exp: now + 3600,
-    given_name: user.firstName ?? "",
-    family_name: user.lastName ?? undefined,
-    name: [user.firstName, user.lastName].filter(Boolean).join(" "),
-    picture: user.profileImageURL ?? undefined,
-  };
+  if (!application || !URL.canParse(application.redirectUrl)) {
+    return res.status(400).json({ message: "Invalid application or redirect URL." });
+  }
+  const redirect = new URL(application.redirectUrl);
+  if (!["http:", "https:"].includes(redirect.protocol)) {
+    return res.status(400).json({ message: "Invalid redirect protocol." });
+  }
 
-  const token = JWT.sign(claims, PRIVATE_KEY, { algorithm: "RS256" });
+  const shortCode = crypto.randomBytes(24).toString("base64url");
+  await db.update(usersTable).set({
+    shortCode,
+    shortCodeClientId: client_id,
+    shortCodeExpiresAt: sql`clock_timestamp() + interval '2 minutes'`,
+  }).where(eq(usersTable.id, user.id));
 
-  res.json({ token });
+  redirect.searchParams.set("short_code", shortCode);
+  res.set("Cache-Control", "no-store");
+  return res.json({ short_code: shortCode, redirect: redirect.href });
 });
 
 app.post("/o/authenticate/sign-up", async (req, res) => {
@@ -226,6 +282,9 @@ app.get("/o/userinfo", async (req, res) => {
     claims = JWT.verify(token, PUBLIC_KEY, {
       algorithms: ["RS256"],
     }) as JWTClaims;
+    if (claims.token_use !== "access") {
+      return res.status(401).json({ message: "Access token required." });
+    }
   } catch {
     res.status(401).json({ message: "Invalid or expired token." });
     return;
